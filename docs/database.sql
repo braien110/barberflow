@@ -12,6 +12,7 @@
 CREATE DATABASE IF NOT EXISTS `saas_barbearia`
   CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE `saas_barbearia`;
+-- Depois de importar a estrutura inicial, execute scripts/migrar.php para habilitar os módulos atuais.
 SET NAMES utf8mb4;
 SET time_zone = '+00:00';
 

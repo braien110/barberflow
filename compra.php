@@ -1,28 +1,61 @@
 <?php
 declare(strict_types=1);
+
 require_once __DIR__ . '/backend/bootstrap.php';
+require_once __DIR__ . '/backend/comercial.php';
+require_once __DIR__ . '/views/interface.php';
 
-$catalogo = [
-    'inicial' => ['nome' => 'Inicial', 'preco' => '49,90', 'limite' => 1],
-    'equipe' => ['nome' => 'Equipe', 'preco' => '89,90', 'limite' => 3],
-    'equipe_plus' => ['nome' => 'Equipe Plus', 'preco' => '129,90', 'limite' => 5],
-];
-$chave = (string)($_GET['plano'] ?? $_POST['plano'] ?? '');
-$plano = $catalogo[$chave] ?? null;
-if (!$plano) { http_response_code(404); exit('Plano não encontrado.'); }
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+$chave = entrada('plano', $_GET) ?: entrada('plano', $_POST);
+$plano = ofertas()[$chave] ?? null;
+$whatsapp = whatsapp_comercial();
+$erro = '';
+if (!$plano) {
+    http_response_code(404);
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
     validar_csrf();
-    $nome = trim((string)($_POST['nome'] ?? ''));
-    $empresa = trim((string)($_POST['empresa'] ?? ''));
-    $telefone = preg_replace('/\D+/', '', (string)($_POST['telefone'] ?? ''));
-    if ($nome === '' || $empresa === '' || strlen($telefone) < 10 || strlen($telefone) > 15) {
-        $erro = 'Preencha seu nome, o nome da barbearia e um WhatsApp válido.';
+    $nome = entrada('nome', $_POST);
+    $empresa = entrada('empresa', $_POST);
+    $telefone = contato_telefone(entrada('telefone', $_POST));
+    $quantidade = inteiro($_POST['quantidade'] ?? null, 6, 10000);
+    $ciclo = entrada('ciclo', $_POST);
+    $precos = array_column($plano['precos'], 'preco', 'periodicidade');
+    if (!$whatsapp) {
+        $erro = 'O atendimento comercial está temporariamente indisponível.';
+    } elseif ($nome === '' || $empresa === '' || mb_strlen($nome) > 160 || mb_strlen($empresa) > 160 || !$telefone ||
+        ($plano['limite'] === null && !$quantidade) || ($precos && !isset($precos[$ciclo]))) {
+        $erro = 'Confira o nome, a barbearia, o WhatsApp e as condições selecionadas.';
     } else {
-        $mensagem = "Olá! Quero contratar o plano {$plano['nome']} (R$ {$plano['preco']}/mês, {$plano['limite']} profissional(is)).\nNome: {$nome}\nBarbearia: {$empresa}\nMeu WhatsApp: {$telefone}";
-        header('Location: https://wa.me/5518996689939?text=' . rawurlencode($mensagem));
-        exit;
+        $equipe = $plano['limite'] ?? $quantidade;
+        $condicao = isset($precos[$ciclo]) ? ' · ' . reais($precos[$ciclo]) . '/' . ciclo_plano($ciclo) : '';
+        $mensagem = "Olá! Quero consultar o plano {$plano['nome']} para $equipe profissional(is)$condicao.\nNome: $nome\nBarbearia: $empresa\nWhatsApp: $telefone";
+        redirecionar('https://wa.me/' . $whatsapp . '?text=' . rawurlencode($mensagem));
     }
 }
+
+cabecalho($plano ? 'Plano ' . $plano['nome'] : 'Plano não encontrado', 'publico');
 ?>
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Contratar plano · BarberFlow</title><style>body{font:16px system-ui;background:#f4f1ec;color:#28231f;margin:0}.wrap{max-width:620px;margin:5vh auto;padding:20px}.card{background:#fff;padding:30px;border-radius:14px;box-shadow:0 8px 32px #0001}.price{font-size:32px;font-weight:800;color:#916627}input{box-sizing:border-box;width:100%;padding:12px;margin:6px 0 16px;border:1px solid #bbb;border-radius:7px}button{width:100%;padding:13px;background:#28231f;color:#fff;border:0;border-radius:7px;font-weight:700;cursor:pointer}.hint{color:#666;font-size:14px}.error{color:#a21d1d}</style></head><body><main class="wrap"><p><a href="/barbearia/#planos">← Voltar aos planos</a></p><section class="card"><h1>Contratar plano <?= h($plano['nome']) ?></h1><div class="price">R$ <?= h($plano['preco']) ?><small>/mês</small></div><p>Inclui até <?= (int)$plano['limite'] ?> profissional(is) ativo(s).</p><p class="hint">Preencha os dados para continuar a contratação pelo WhatsApp. A equipe confirma as condições e orienta o pagamento.</p><?php if (!empty($erro)): ?><p class="error"><?= h($erro) ?></p><?php endif; ?><form method="post"><?= campo_csrf() ?><input type="hidden" name="plano" value="<?= h($chave) ?>"><label>Seu nome<input name="nome" required maxlength="160" value="<?= h($_POST['nome'] ?? '') ?>"></label><label>Nome da barbearia<input name="empresa" required maxlength="160" value="<?= h($_POST['empresa'] ?? '') ?>"></label><label>Seu WhatsApp<input name="telefone" type="tel" required maxlength="20" value="<?= h($_POST['telefone'] ?? '') ?>"></label><button type="submit">Continuar pelo WhatsApp</button></form></section></main></body></html>
+<header class="nav-publica container"><?php marca(); ?><a class="botao secundario" href="<?= BASE ?>#planos">Voltar aos planos</a></header>
+<main class="container pagina-curta">
+    <?php if (!$plano): ?>
+    <section class="cartao pilha"><h1>Plano não encontrado</h1><p>Consulte os planos disponíveis para sua barbearia.</p><div><a class="botao principal" href="<?= BASE ?>#planos">Ver planos</a></div></section>
+    <?php else: ?>
+    <section class="cartao pilha">
+        <div class="cab-cartao"><div><p class="etiqueta">Contratação</p><h1>Plano <?= h($plano['nome']) ?></h1><p><?= h($plano['perfil']) ?></p></div></div>
+        <?php avisos($erro); ?>
+        <?php if (!$whatsapp): ?><p class="aviso neutro">O atendimento comercial está temporariamente indisponível.</p>
+        <?php else: ?>
+        <p>Ao continuar, seus dados serão incluídos numa mensagem que você poderá revisar e enviar pelo WhatsApp.</p>
+        <form method="post" class="formulario">
+            <?= campo_csrf() ?><input type="hidden" name="plano" value="<?= h($chave) ?>">
+            <label>Seu nome<input name="nome" autocomplete="name" maxlength="160" value="<?= h(entrada('nome', $_POST)) ?>" required></label>
+            <label>Nome da barbearia<input name="empresa" autocomplete="organization" maxlength="160" value="<?= h(entrada('empresa', $_POST)) ?>" required></label>
+            <label>Seu WhatsApp<input name="telefone" type="tel" autocomplete="tel" maxlength="20" value="<?= h(entrada('telefone', $_POST)) ?>" required></label>
+            <?php if (!$plano['limite']): ?><label>Quantidade de profissionais<input name="quantidade" type="number" min="6" max="10000" value="<?= h(entrada('quantidade', $_POST)) ?>" required></label><?php endif; ?>
+            <?php if ($plano['precos']): ?><label>Periodicidade<select name="ciclo" required><?php foreach ($plano['precos'] as $preco): ?><option value="<?= h($preco['periodicidade']) ?>" <?= $preco['periodicidade'] === entrada('ciclo', $_POST) ? 'selected' : '' ?>><?= reais($preco['preco']) ?> / <?= h(ciclo_plano($preco['periodicidade'])) ?></option><?php endforeach; ?></select></label><?php endif; ?>
+            <button class="botao principal">Continuar no WhatsApp</button>
+        </form>
+        <?php endif; ?>
+    </section>
+    <?php endif; ?>
+</main>
+</body></html>

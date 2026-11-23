@@ -1,3 +1,6 @@
 Options -Indexes
+DirectoryIndex index.php
 RewriteEngine On
-RewriteRule ^([a-z0-9-]+)/?$ pages/clienteBase/dashboard.php?empresa=$1 [QSA,L]
+RewriteRule ^(?:backend|docs|scripts|tests|views|\.[^/]+)(?:/|$) - [R=404,L,NC]
+RewriteRule ^([a-z0-9-]+)/([a-z0-9-]+)/?$ pages/clienteBase/dashboard.php?empresa=$1&local=$2 [L]
+RewriteRule ^([a-z0-9-]+)/?$ pages/clienteBase/dashboard.php?empresa=$1 [L]
