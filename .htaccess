@@ -1,0 +1,3 @@
+Options -Indexes
+RewriteEngine On
+RewriteRule ^([a-z0-9-]+)/?$ pages/clienteBase/dashboard.php?empresa=$1 [QSA,L]
